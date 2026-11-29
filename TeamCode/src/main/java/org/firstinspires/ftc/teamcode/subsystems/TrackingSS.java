@@ -48,6 +48,10 @@ public class TrackingSS {
     public static boolean reachablePollen = false;
     public static boolean reachableNectar = false;
 
+    public static boolean turretAligned = false;
+    public static double turretAlignmentError = 0;
+    public static double turretAlignmentTolerance = 2;
+
     public static boolean upperHive = false;
     public static boolean overrideHive = false;
     public static boolean overrideUpperHive = false;
@@ -80,12 +84,14 @@ public class TrackingSS {
         TrackingSS.alliance = alliance;
         currentPollen = robot.turret1.getPosition();
         currentNectar = robot.turret2.getPosition();
+        turretAligned = false;
         resetSelectedHive();
     }
 
     public TrackingSS(Follower follower, boolean red) {
         TrackingSS.follower = follower;
         TrackingSS.alliance = red ? RobotHardware.Alliance.RED : RobotHardware.Alliance.BLUE;
+        turretAligned = false;
         resetSelectedHive();
     }
 
@@ -370,9 +376,14 @@ public class TrackingSS {
         return shooterSS.getPollenTurretState() == ShooterSS.TurretState.TRACKING_ENABLED;
     }
 
+    public boolean isTurretAligned() {
+        return turretAligned;
+    }
+
     public void togglePollenTracking(ShooterSS shooterSS) {
         if (trackingEnabled(shooterSS)) {
             shooterSS.updatePollenState(ShooterSS.TurretState.SHOOT);
+            turretAligned = false;
         }
         else {
             shooterSS.setPollenTurretTarget(getPollenTurretPos());
@@ -383,8 +394,13 @@ public class TrackingSS {
     public void updatePollenTurretTracking(ShooterSS shooterSS) {
         if (trackingEnabled(shooterSS)) {
             shooterSS.setPollenTurretTarget(getPollenTurretPos());
+
+            turretAlignmentError = Math.abs(Math.toDegrees(angleWrap(Math.toRadians(requestedAnglePollen - targetAnglePollen))));
+
+            turretAligned = reachablePollen && turretAlignmentError <= turretAlignmentTolerance;
         }
         else {
+            turretAligned = false;
             setDxAndDy();
         }
     }

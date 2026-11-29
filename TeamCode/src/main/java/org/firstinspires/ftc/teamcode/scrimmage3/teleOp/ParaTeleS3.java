@@ -5,6 +5,7 @@ import com.pedropathing.follower.ManualDrive;
 import com.pedropathing.math.Pose;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
+import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.teamcode.hardware.PrintData;
 import org.firstinspires.ftc.teamcode.hardware.RobotHardware;
@@ -13,7 +14,7 @@ import org.firstinspires.ftc.teamcode.subsystems.IntakeSS;
 import org.firstinspires.ftc.teamcode.subsystems.ShooterSS;
 import org.firstinspires.ftc.teamcode.subsystems.TrackingSS;
 
-@TeleOp(name = "ducky")
+@TeleOp(name = "ducky", group = "AB")
 public class ParaTeleS3 extends LinearOpMode {
     IntakeSS intakeSS;
     ShooterSS shooterSS;
@@ -23,6 +24,8 @@ public class ParaTeleS3 extends LinearOpMode {
     public static Pose startPose = new Pose(0, 0, 0);
 
     RobotHardware.Alliance alliance;
+
+    ElapsedTime rumbleTimer = new ElapsedTime();
 
     @Override
     public void runOpMode() {
@@ -93,6 +96,7 @@ public class ParaTeleS3 extends LinearOpMode {
         robot.clearBulkCache();
 
         intakeSS.initBallCount();
+        rumbleTimer.reset();
 
         while (opModeIsActive()) {
             robot.clearBulkCache();
@@ -126,9 +130,7 @@ public class ParaTeleS3 extends LinearOpMode {
                 shooterSS.resetShooting(intakeSS);
             }
             else {
-                if (intakeSS.updateBallCount(shooterSS.isShooting())) {
-                    gamepad1.rumble(500);
-                }
+                intakeSS.updateBallCount(shooterSS.isShooting());
 
                 if (robot.currentGamepad1.left_bumper && !robot.previousGamepad1.left_bumper) {
                     shooterSS.startShooting(intakeSS);
@@ -144,21 +146,47 @@ public class ParaTeleS3 extends LinearOpMode {
                 }
 
                 shooterSS.updateShooting(intakeSS);
-                intakeSS.updateIntake(shooterSS.getShootingMode());
             }
+
+            intakeSS.updateIntake(shooterSS.getShootingMode());
 
             if (robot.currentGamepad1.dpad_up && !robot.previousGamepad1.dpad_up) {
                 intakeSS.toggleFlowerRamp();
             }
 
+            if (intakeSS.getBallCount() == IntakeSS.Count.FOUR && trackingSS.isTurretAligned()) {
+                if (!gamepad1.isRumbling() || rumbleTimer.milliseconds() >= 400) {
+                    gamepad1.rumble(500);
+                    rumbleTimer.reset();
+                }
+            }
+            else if (gamepad1.isRumbling()) {
+                gamepad1.stopRumble();
+            }
+
             PrintData.print(robot, follower, intakeSS, shooterSS, null, trackingSS.trackingEnabled(shooterSS), shooterSS.shooterEnabled(), intakeSS.getBallCountValue(), telemetry);
+
+            telemetry.addLine("***Shooting Sequence***");
+            telemetry.addData("Shooting Mode", shooterSS.getShootingMode());
+            telemetry.addData("Mode Time (ms)", shooterSS.getShootingModeTime());
+            telemetry.addData("Intake Mode", intakeSS.getIntakeMode());
+            telemetry.addData("Intake State", intakeSS.getIntakeState());
+            telemetry.addData("Intake 1 Power", robot.intake1.getPower());
+            telemetry.addData("Intake 2 Power", robot.intake2.getPower());
+            telemetry.addData("Lock State", shooterSS.getLockState());
+
+            telemetry.addLine("***Turret Alignment***");
+            telemetry.addData("Turret Aligned", trackingSS.isTurretAligned());
+            telemetry.addData("Turret Reachable", TrackingSS.reachablePollen);
+            telemetry.addData("Turret Alignment Error", TrackingSS.turretAlignmentError);
 
             telemetry.update();
         }
 
+        gamepad1.stopRumble();
+        intakeSS.stopIntake();
         shooterSS.updateState(ShooterSS.ShooterState.INIT);
         shooterSS.updateState(ShooterSS.LockState.LOCKED);
-        intakeSS.updateState(IntakeSS.IntakeState.INIT);
         trackingSS.resetSelectedHive();
     }
 

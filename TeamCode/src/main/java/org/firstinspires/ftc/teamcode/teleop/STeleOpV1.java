@@ -12,7 +12,7 @@ import org.firstinspires.ftc.teamcode.subsystems.IntakeSS;
 import org.firstinspires.ftc.teamcode.subsystems.ShooterSS;
 import org.firstinspires.ftc.teamcode.subsystems.TrackingSS;
 
-@TeleOp(name = "Para Tele V1")
+@TeleOp(group =  "B", name = "Para Tele V1")
 public class STeleOpV1 extends LinearOpMode {
     IntakeSS intakeSS;
     ShooterSS shooterSS;

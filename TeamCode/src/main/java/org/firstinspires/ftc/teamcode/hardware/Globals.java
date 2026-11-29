@@ -16,7 +16,7 @@ public class Globals {
     public static double hoodInit = 0.33;
 
     //todo shooter ss pollen
-    public static double shooterOnPollen = 1550; //1630 //1600 //1650
+    public static double shooterOnPollen = 1550; // 1650; //1630; //1600; //1650; // 1550;
 
     public static double turretShootPosPollen = 0.5;
     public static double hoodShootPosPollen = 0.43;

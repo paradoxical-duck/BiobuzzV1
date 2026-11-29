@@ -30,17 +30,23 @@ public class ShooterSS {
     }
 
     //TODO BALL COLORS
-    public enum ShootingMode {INIT, SHOOTING, FINAL_SHOT, RELOCK}
+    public enum ShootingMode {INIT, SHOOTING, FINAL_SHOT, BRAKING, RELOCK}
     private ShootingMode shootingMode = ShootingMode.INIT;
 
-    private final ElapsedTime finishTimer = new ElapsedTime();
-    public static double finishDelayMs = 100;
+    private final ElapsedTime shootingTimer = new ElapsedTime();
+    private final ElapsedTime emptyTimer = new ElapsedTime();
 
-    private final ElapsedTime intakeLockoutTimer = new ElapsedTime();
+    public static double finishDelayMs = 1000; //250; //400;
+    public static double brakingDelayMs = 100;
     public static double intakeLockoutMs = 250;
+    public static double emptyConfirmMs = 750;
 
     public ShootingMode getShootingMode() {
         return shootingMode;
+    }
+
+    public double getShootingModeTime() {
+        return shootingTimer.milliseconds();
     }
 
     public boolean isShooting() {
@@ -51,6 +57,11 @@ public class ShooterSS {
         return pollenShooterState == ShooterState.ON;
     }
 
+    private void setShootingMode(ShootingMode mode) {
+        shootingMode = mode;
+        shootingTimer.reset();
+    }
+
     public void startShooting(IntakeSS intakeSS) {
         if (shootingMode != ShootingMode.INIT || intakeSS.getBallCount() == IntakeSS.Count.EMPTY) {
             return;
@@ -59,64 +70,74 @@ public class ShooterSS {
         updatePollenState(ShooterState.ON);
         updateState(LockState.POLLEN_UNLOCKED);
         intakeSS.setIntakeMode(IntakeSS.IntakeMode.ON);
-        shootingMode = ShootingMode.SHOOTING;
+
+        emptyTimer.reset();
+        setShootingMode(ShootingMode.SHOOTING);
     }
 
     public void updateShooting(IntakeSS intakeSS) {
-        IntakeSS.Count ballCount = intakeSS.getBallCount();
-
-        if (ballCount != IntakeSS.Count.EMPTY && !shooterEnabled() && shootingMode != ShootingMode.RELOCK) {
-            updatePollenState(ShooterState.ON);
-        }
-        else if (ballCount == IntakeSS.Count.EMPTY && shooterEnabled() && !isShooting()) {
-            updatePollenState(ShooterState.INIT);
-        }
-
         switch (shootingMode) {
             case INIT:
+                if (intakeSS.getBallCount() != IntakeSS.Count.EMPTY && !shooterEnabled()) {
+                    updatePollenState(ShooterState.ON);
+                }
+                else if (intakeSS.getBallCount() == IntakeSS.Count.EMPTY && shooterEnabled()) {
+                    updatePollenState(ShooterState.INIT);
+                }
                 break;
 
             case SHOOTING:
-                if (ballCount == IntakeSS.Count.EMPTY) {
-                    shootingMode = ShootingMode.FINAL_SHOT;
-                    finishTimer.reset();
+                if (!robot.isEmpty() || intakeSS.getIntakeState() != IntakeSS.IntakeState.ON) {
+                    emptyTimer.reset();
+                }
+
+                if (intakeSS.getBallCount() == IntakeSS.Count.EMPTY) {
+                    setShootingMode(ShootingMode.FINAL_SHOT);
+                }
+                else if (emptyTimer.milliseconds() >= emptyConfirmMs) {
+                    intakeSS.resetBallCount();
+                    setShootingMode(ShootingMode.FINAL_SHOT);
                 }
                 break;
 
             case FINAL_SHOT:
-                if (ballCount != IntakeSS.Count.EMPTY) {
-                    shootingMode = ShootingMode.SHOOTING;
-                }
-                else if (finishTimer.milliseconds() >= finishDelayMs) {
+                if (shootingTimer.milliseconds() >= finishDelayMs) {
                     intakeSS.stopIntake();
-                    updateState(LockState.LOCKED);
                     updatePollenState(ShooterState.INIT);
+                    setShootingMode(ShootingMode.BRAKING);
+                }
+                break;
 
-                    shootingMode = ShootingMode.RELOCK;
-                    intakeLockoutTimer.reset();
+            case BRAKING:
+                intakeSS.stopIntake();
+
+                if (shootingTimer.milliseconds() >= brakingDelayMs) {
+                    updateState(LockState.LOCKED);
+                    setShootingMode(ShootingMode.RELOCK);
                 }
                 break;
 
             case RELOCK:
-                if (intakeLockoutTimer.milliseconds() >= intakeLockoutMs && getLockState() == LockState.LOCKED) {
-                    shootingMode = ShootingMode.INIT;
-                    intakeSS.setIntakeMode(ballCount == IntakeSS.Count.FOUR ? IntakeSS.IntakeMode.INIT : IntakeSS.IntakeMode.ON);
+                intakeSS.stopIntake();
+
+                if (shootingTimer.milliseconds() >= intakeLockoutMs && getLockState() == LockState.LOCKED) {
+                    setShootingMode(ShootingMode.INIT);
+
+                    intakeSS.setIntakeMode(intakeSS.getBallCount() == IntakeSS.Count.FOUR ? IntakeSS.IntakeMode.INIT : IntakeSS.IntakeMode.ON);
                 }
                 break;
         }
     }
 
     public void resetShooting(IntakeSS intakeSS) {
-        shootingMode = ShootingMode.INIT;
-
-        finishTimer.reset();
-        intakeLockoutTimer.reset();
-
         intakeSS.stopIntake();
         intakeSS.resetBallCount();
 
         updateState(ShooterState.INIT);
         updateState(LockState.LOCKED);
+
+        emptyTimer.reset();
+        setShootingMode(ShootingMode.INIT);
     }
 
     //todo******** shooter *********
