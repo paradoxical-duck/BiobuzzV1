@@ -26,6 +26,11 @@ public class ParaTeleS3_V2 extends LinearOpMode {
     RobotHardware.Alliance alliance;
 
     ElapsedTime rumbleTimer = new ElapsedTime();
+    ElapsedTime telemetryTimer = new ElapsedTime();
+    ElapsedTime controlTimer = new ElapsedTime();
+    public static double controlIntervalMs = 10;
+    public static double telemetryIntervalMs = 200;
+    public static double joystickDeadband = 0.04;
 
     @Override
     public void runOpMode() {
@@ -61,18 +66,20 @@ public class ParaTeleS3_V2 extends LinearOpMode {
 
             if (robot.currentGamepad1.a && !robot.previousGamepad1.a) {
                 startPose = new Pose(0, 0, startPose.heading());
+                follower.setPose(startPose);
             }
             else if (robot.currentGamepad1.b && !robot.previousGamepad1.b) {
                 startPose = new Pose(141.5, 0, startPose.heading());
+                follower.setPose(startPose);
             }
             else if (robot.currentGamepad1.x && !robot.previousGamepad1.x) {
                 startPose = new Pose(0, 141.5, startPose.heading());
+                follower.setPose(startPose);
             }
             else if (robot.currentGamepad1.y && !robot.previousGamepad1.y) {
                 startPose = new Pose(141.5, 141.5, startPose.heading());
+                follower.setPose(startPose);
             }
-
-            follower.setPose(startPose);
 
             telemetry.addLine("Initialized");
             telemetry.addLine(RobotHardware.getAlliance() + " alliance active");
@@ -97,13 +104,30 @@ public class ParaTeleS3_V2 extends LinearOpMode {
 
         intakeSS.initBallCount();
         rumbleTimer.reset();
+        telemetryTimer.reset();
+        controlTimer.reset();
+        robot.resetLoopTiming();
 
         while (opModeIsActive()) {
+            if (controlTimer.milliseconds() < controlIntervalMs) {
+                idle();
+                continue;
+            }
+            controlTimer.reset();
             robot.clearBulkCache();
             robot.update();
             robot.readGamepads(gamepad1, gamepad2);
 
-            follower.manual(ManualDrive.fieldCentric(-robot.currentGamepad1.left_stick_y, -robot.currentGamepad1.left_stick_x, -robot.currentGamepad1.right_stick_x, follower.pose().heading()));
+            double heading = follower.pose().heading();
+            double forward = deadband(-robot.currentGamepad1.left_stick_y);
+            double strafe = deadband(-robot.currentGamepad1.left_stick_x);
+            double turn = deadband(-robot.currentGamepad1.right_stick_x);
+            if (Double.isFinite(heading)) {
+                follower.manual(ManualDrive.fieldCentric(forward, strafe, turn, heading));
+            }
+            else {
+                follower.manual(0, 0, 0);
+            }
             follower.update();
 
             if (robot.currentGamepad2.x && !robot.previousGamepad2.x) {
@@ -165,23 +189,27 @@ public class ParaTeleS3_V2 extends LinearOpMode {
                 gamepad1.stopRumble();
             }
 
-            PrintData.print(robot, follower, intakeSS, shooterSS, null, trackingSS.trackingEnabled(shooterSS), shooterSS.shooterEnabled(), intakeSS.getBallCountValue(), telemetry);
+            if (telemetryTimer.milliseconds() >= telemetryIntervalMs) {
+                telemetryTimer.reset();
+                PrintData.print(robot, follower, intakeSS, shooterSS, null, trackingSS.trackingEnabled(shooterSS), shooterSS.shooterEnabled(), intakeSS.getBallCountValue(), telemetry);
 
-            telemetry.addLine("***Shooting Sequence***");
-            telemetry.addData("Shooting Mode", shooterSS.getShootingMode());
-            telemetry.addData("Mode Time (ms)", shooterSS.getShootingModeTime());
-            telemetry.addData("Intake Mode", intakeSS.getIntakeMode());
-            telemetry.addData("Intake State", intakeSS.getIntakeState());
-            telemetry.addData("Intake 1 Power", robot.intake1.getPower());
-            telemetry.addData("Intake 2 Power", robot.intake2.getPower());
-            telemetry.addData("Lock State", shooterSS.getLockState());
+                telemetry.addLine("***Shooting Sequence***");
+                telemetry.addData("Shooting Mode", shooterSS.getShootingMode());
+                telemetry.addData("Mode Time (ms)", shooterSS.getShootingModeTime());
+                telemetry.addData("Peak Loop (ms)", robot.peakLoopTimeMs);
+                telemetry.addData("Intake Mode", intakeSS.getIntakeMode());
+                telemetry.addData("Intake State", intakeSS.getIntakeState());
+                telemetry.addData("Intake 1 Power", robot.intake1.getPower());
+                telemetry.addData("Intake 2 Power", robot.intake2.getPower());
+                telemetry.addData("Lock State", shooterSS.getLockState());
 
-            telemetry.addLine("***Turret Alignment***");
-            telemetry.addData("Turret Aligned", trackingSS.isTurretAligned());
-            telemetry.addData("Turret Reachable", TrackingSS.reachablePollen);
-            telemetry.addData("Turret Alignment Error", TrackingSS.turretAlignmentError);
+                telemetry.addLine("***Turret Alignment***");
+                telemetry.addData("Turret Aligned", trackingSS.isTurretAligned());
+                telemetry.addData("Turret Reachable", TrackingSS.reachablePollen);
+                telemetry.addData("Turret Alignment Error", TrackingSS.turretAlignmentError);
 
-            telemetry.update();
+                telemetry.update();
+            }
         }
 
         gamepad1.stopRumble();
@@ -189,6 +217,10 @@ public class ParaTeleS3_V2 extends LinearOpMode {
         shooterSS.updateState(ShooterSS.ShooterState.INIT);
         shooterSS.updateState(ShooterSS.LockState.LOCKED);
         trackingSS.resetSelectedHive();
+    }
+
+    double deadband(double value) {
+        return Math.abs(value) <= joystickDeadband ? 0 : Math.copySign((Math.abs(value) - joystickDeadband) / (1 - joystickDeadband), value);
     }
 
     public void resetGamepads() {

@@ -56,6 +56,8 @@ public class TrackingSS {
     public static boolean overrideHive = false;
     public static boolean overrideUpperHive = false;
     private static boolean lastUpperHalf = false;
+    public static double hiveSwitchHysteresisIn = 2;
+    public static double turretLimitSwitchHysteresisDeg = 8;
 
     public static double goalX = 0;
     public static double goalY = 0;
@@ -89,6 +91,7 @@ public class TrackingSS {
     }
 
     public TrackingSS(Follower follower, boolean red) {
+        TrackingSS.robot = RobotHardware.getInstance();
         TrackingSS.follower = follower;
         TrackingSS.alliance = red ? RobotHardware.Alliance.RED : RobotHardware.Alliance.BLUE;
         turretAligned = false;
@@ -96,6 +99,7 @@ public class TrackingSS {
     }
 
     public void resetSelectedHive() {
+        turretAligned = false;
         overrideHive = false;
         lastUpperHalf = follower.pose().y() > 70.75;
         overrideUpperHive = lastUpperHalf;
@@ -103,6 +107,7 @@ public class TrackingSS {
     }
 
     public void toggleSelectedHive() {
+        turretAligned = false;
         setDxAndDy();
 
         overrideUpperHive = !upperHive;
@@ -115,7 +120,13 @@ public class TrackingSS {
         double robotX = follower.pose().x();
         double robotY = follower.pose().y();
 
-        boolean upperHalf = robotY > 70.75;
+        if (!Double.isFinite(robotX) || !Double.isFinite(robotY)) {
+            dx = Double.NaN;
+            dy = Double.NaN;
+            return;
+        }
+
+        boolean upperHalf = lastUpperHalf ? robotY >= 70.75 - hiveSwitchHysteresisIn : robotY > 70.75 + hiveSwitchHysteresisIn;
 
         if (upperHalf != lastUpperHalf) {
             overrideHive = false;
@@ -159,6 +170,17 @@ public class TrackingSS {
         return minError <= maxError ? minAngle : maxAngle;
     }
 
+    private static double stableTurretAngle(double requested, double minAngle, double maxAngle, double previousAngle) {
+        double nearest = getReachableTurretAngle(requested, minAngle, maxAngle);
+        if (isTurretAngleReachable(requested, minAngle, maxAngle)) return nearest;
+
+        double previousLimit = Math.abs(previousAngle - minAngle) <= Math.abs(previousAngle - maxAngle) ? minAngle : maxAngle;
+        double previousError = Math.abs(Math.toDegrees(angleWrap(Math.toRadians(requested - previousLimit))));
+        double nearestError = Math.abs(Math.toDegrees(angleWrap(Math.toRadians(requested - nearest))));
+
+        return previousError <= nearestError + turretLimitSwitchHysteresisDeg ? previousLimit : nearest;
+    }
+
     public static boolean isTurretAngleReachable(double requested, double minAngle, double maxAngle) {
         for (int i = -2; i <= 2; i++) {
             double candidate = requested + 360 * i;
@@ -178,6 +200,12 @@ public class TrackingSS {
         targetHeading = Math.toDegrees(Math.atan2(dy, dx));
         robotHeading = Math.toDegrees(follower.pose().heading());
 
+        if (!Double.isFinite(dx) || !Double.isFinite(dy) || !Double.isFinite(robotHeading) || Math.hypot(dx, dy) < 0.01) {
+            reachablePollen = false;
+            turretAligned = false;
+            return targetServoPollen;
+        }
+
         requestedAnglePollen = Math.toDegrees(angleWrap(
                 Math.toRadians(
                         targetHeading
@@ -193,11 +221,13 @@ public class TrackingSS {
                 turretMaxAnglePollen
         );
 
-        targetAnglePollen = getReachableTurretAngle(
-                requestedAnglePollen,
-                turretMinAnglePollen,
-                turretMaxAnglePollen
-        );
+        if (!Double.isFinite(requestedAnglePollen)) {
+            reachablePollen = false;
+            turretAligned = false;
+            return targetServoPollen;
+        }
+
+        targetAnglePollen = stableTurretAngle(requestedAnglePollen, turretMinAnglePollen, turretMaxAnglePollen, targetAnglePollen);
 
         double originalServoTarget = Range.clip(
                 map(
@@ -224,6 +254,11 @@ public class TrackingSS {
         double heading = Math.toDegrees(Math.atan2(dy, dx));
         double robotAngle = Math.toDegrees(follower.pose().heading());
 
+        if (!Double.isFinite(dx) || !Double.isFinite(dy) || !Double.isFinite(robotAngle) || Math.hypot(dx, dy) < 0.01) {
+            reachableNectar = false;
+            return targetServoNectar;
+        }
+
         requestedAngleNectar = Math.toDegrees(angleWrap(
                 Math.toRadians(
                         heading
@@ -239,11 +274,12 @@ public class TrackingSS {
                 turretMaxAngleNectar
         );
 
-        targetAngleNectar = getReachableTurretAngle(
-                requestedAngleNectar,
-                turretMinAngleNectar,
-                turretMaxAngleNectar
-        );
+        if (!Double.isFinite(requestedAngleNectar)) {
+            reachableNectar = false;
+            return targetServoNectar;
+        }
+
+        targetAngleNectar = stableTurretAngle(requestedAngleNectar, turretMinAngleNectar, turretMaxAngleNectar, targetAngleNectar);
 
         targetServoNectar = Range.clip(
                 map(
@@ -269,8 +305,8 @@ public class TrackingSS {
     public static double getPollenTurret() {
         return map(
                 currentPollen,
-                turretLeftPollen,
                 turretRightPollen,
+                turretLeftPollen,
                 turretMinAnglePollen,
                 turretMaxAnglePollen
         );
@@ -295,12 +331,10 @@ public class TrackingSS {
     }
 
     public static double angleWrap(double error) {
-        while (error > Math.PI) {
-            error -= 2 * Math.PI;
-        }
-        while (error < -Math.PI) {
-            error += 2 * Math.PI;
-        }
+        if (!Double.isFinite(error)) return Double.NaN;
+        error %= 2 * Math.PI;
+        if (error > Math.PI) error -= 2 * Math.PI;
+        if (error < -Math.PI) error += 2 * Math.PI;
         return error;
     }
 
@@ -395,12 +429,14 @@ public class TrackingSS {
         if (trackingEnabled(shooterSS)) {
             shooterSS.setPollenTurretTarget(getPollenTurretPos());
 
-            turretAlignmentError = Math.abs(Math.toDegrees(angleWrap(Math.toRadians(requestedAnglePollen - targetAnglePollen))));
+            currentPollen = robot.turret1.getPosition();
+            turretAlignmentError = Math.abs(Math.toDegrees(angleWrap(Math.toRadians(requestedAnglePollen - getPollenTurret()))));
 
-            turretAligned = reachablePollen && turretAlignmentError <= turretAlignmentTolerance;
+            turretAligned = reachablePollen && Double.isFinite(turretAlignmentError) && turretAlignmentError <= turretAlignmentTolerance;
         }
         else {
             turretAligned = false;
+            currentPollen = robot.turret1.getPosition();
             setDxAndDy();
         }
     }

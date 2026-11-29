@@ -16,6 +16,8 @@ public class IntakeSS {
 
     public enum IntakeState {ON, INIT, REVERSE, FEED, POINT_FIVE}
     public IntakeState intakeState = IntakeState.INIT;
+    private double lastIntakePower1 = Double.NaN;
+    private double lastIntakePower2 = Double.NaN;
 
     public enum IntakeMode {ON, REVERSE, INIT}
     private IntakeMode currentMode = IntakeMode.INIT;
@@ -210,8 +212,14 @@ public class IntakeSS {
                 break;
         }
 
-        robot.intake1.setPower(target1);
-        robot.intake2.setPower(target2);
+        if (Double.compare(lastIntakePower1, target1) != 0) {
+            robot.intake1.setPower(target1);
+            lastIntakePower1 = target1;
+        }
+        if (Double.compare(lastIntakePower2, target2) != 0) {
+            robot.intake2.setPower(target2);
+            lastIntakePower2 = target2;
+        }
         intakeState = newState;
     }
 

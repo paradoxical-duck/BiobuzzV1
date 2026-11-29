@@ -221,7 +221,12 @@ public class ShooterSS {
     private double pollenTurretTarget = Globals.turretInit;
     private double nectarTurretTarget = Globals.turretInit;
 
+    public double getPollenTurretCommand() {
+        return robot.turret1.getPosition();
+    }
+
     public void setPollenTurretTarget(double target) {
+        if (!Double.isFinite(target)) return;
         pollenTurretTarget = target;
 
         if (pollenTurretState == TurretState.TRACKING_ENABLED) {
@@ -229,7 +234,12 @@ public class ShooterSS {
         }
     }
 
+    public double getNectarTurretCommand() {
+        return robot.turret2.getPosition();
+    }
+
     public void setNectarTurretTarget(double target) {
+        if (!Double.isFinite(target)) return;
         nectarTurretTarget = target;
 
         if (nectarTurretState == TurretState.TRACKING_ENABLED) {

@@ -84,6 +84,8 @@ public class RobotHardware {
     public double voltage = 12;
     public double loopTimeMs = 0;
     private final ElapsedTime loopTimer = new ElapsedTime();
+    private final ElapsedTime voltageTimer = new ElapsedTime();
+    public double peakLoopTimeMs = 0;
 
     public boolean enabled = false;
     private HardwareMap hardwareMap ;
@@ -159,6 +161,9 @@ public class RobotHardware {
 
         //TODO ==== VOLTAGE SENSOR ========
         voltageSensor = hardwareMap.voltageSensor.iterator().next();
+        voltage = voltageSensor.getVoltage();
+        voltageTimer.reset();
+        resetLoopTiming();
     }
     public void clearBulkCache() {
         if (allHubs == null) return;
@@ -168,11 +173,21 @@ public class RobotHardware {
         }
     }
 
+    public void resetLoopTiming() {
+        loopTimeMs = 0;
+        peakLoopTimeMs = 0;
+        loopTimer.reset();
+    }
+
     /** Updates loop time and voltage. Call robot.clearBulkCache() separately. */
     public void update() {
         loopTimeMs = loopTimer.milliseconds();
         loopTimer.reset();
-        voltage = voltageSensor.getVoltage();
+        peakLoopTimeMs = Math.max(peakLoopTimeMs, loopTimeMs);
+        if (voltageTimer.milliseconds() >= 500) {
+            voltage = voltageSensor.getVoltage();
+            voltageTimer.reset();
+        }
     }
 
     /** Call once per loop, before reading buttons. */
